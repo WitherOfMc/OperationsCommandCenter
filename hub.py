@@ -4326,7 +4326,8 @@ class SettingsDialog(QDialog):
         font_values = {}
         for kind, edit in self.font_edits.items():
             font_values[kind] = edit.text().strip()
-            check(f"Font ({kind})", font_values[kind])
+            if not same_path(font_values[kind], auto_font_path(lib_norm, kind)):    # untouched default
+                check(f"Font ({kind})", font_values[kind])
         for f in self.service_forms:
             n = f["name"].text().strip() or f["service"].get("name", "service")
             check(f"{n} - executable/script", f["target"].text())
