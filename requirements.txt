@@ -1,0 +1,6 @@
+PyQt6
+psutil
+tinytuya
+Pillow
+pyserial
+numpy

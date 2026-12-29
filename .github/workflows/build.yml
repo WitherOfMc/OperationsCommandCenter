@@ -1,0 +1,84 @@
+name: Build Windows exe
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt pyinstaller
+
+      # The Turing Smart Screen library is loaded from disk at run time, so the modules
+      # it needs are listed here to get them into the exe.
+      - name: Build exe
+        run: >
+          pyinstaller --noconfirm --onefile --windowed --name OperationsCommandCenter
+          --collect-submodules serial --collect-submodules PIL --collect-submodules tinytuya
+          --hidden-import numpy --hidden-import queue --hidden-import struct --hidden-import string
+          --hidden-import locale --hidden-import copy --hidden-import platform --hidden-import shutil
+          --hidden-import dataclasses --hidden-import pathlib --hidden-import mimetypes
+          --hidden-import logging.handlers
+          hub.py
+
+      - name: Smoke test (the exe starts and serves the web page)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory smoke | Out-Null
+          Copy-Item dist/OperationsCommandCenter.exe smoke/
+          $app = Start-Process smoke/OperationsCommandCenter.exe -PassThru
+          $ok = $false
+          foreach ($i in 1..30) {
+            Start-Sleep -Seconds 2
+            try {
+              if ((Invoke-WebRequest http://127.0.0.1:3754/ -UseBasicParsing).StatusCode -eq 200) { $ok = $true; break }
+            } catch { }
+          }
+          taskkill /PID $app.Id /T /F
+          if (-not $ok) {
+            Get-Content smoke/dashboard_app.log -ErrorAction SilentlyContinue
+            throw "The exe did not start correctly"
+          }
+          if (-not (Test-Path smoke/dashboard_app.log)) { throw "Files are not written next to the exe" }
+          exit 0
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: OperationsCommandCenter-windows
+          path: |
+            dist/OperationsCommandCenter.exe
+            keep_awake.py
+            README.md
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: OperationsCommandCenter-windows
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" dist/OperationsCommandCenter.exe
+          --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes

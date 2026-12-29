@@ -1,0 +1,18 @@
+# Private files: these can hold paths, device keys, logs and sensor readings. Never commit them.
+dashboard_config.json
+dashboard_config.json.tmp
+devices.json
+tinytuya.json
+snapshot.json
+tuya-raw.json
+sensor_history/
+logs/
+*.log
+
+# Build output and local tools
+build/
+dist/
+*.spec
+__pycache__/
+turing-smart-screen-python/
+.venv/
