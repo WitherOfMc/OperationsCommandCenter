@@ -11,9 +11,7 @@ optional Turing Smart Screen output and room temperature/humidity history.
 - Minecraft client status and CPU temperature (via HWiNFO64)
 
 ## Download the exe
-Open the **Actions** tab, pick the latest successful **Build Windows exe** run and download
-`OperationsCommandCenter-windows` (you need to be signed in to GitHub). Pushing a tag such as `v1.0`
-also creates a release with the exe.
+Get `OperationsCommandCenter.exe` from the [latest release](../../releases/latest).
 
 Put the exe in its own folder. Settings, logs and sensor history are stored next to it.
 The exe is not code-signed, so Windows SmartScreen may warn you the first time.

@@ -76,9 +76,12 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: OperationsCommandCenter-windows
+      # Works both for a pushed tag and for a release created on the GitHub website.
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          gh release create "$GITHUB_REF_NAME" dist/OperationsCommandCenter.exe
-          --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" dist/OperationsCommandCenter.exe keep_awake.py --clobber
