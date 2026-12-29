@@ -16,6 +16,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # GPL-3.0 library for the Smart Screen, built into the exe. Pinned to one exact version.
+      - uses: actions/checkout@v7
+        with:
+          repository: mathoudebine/turing-smart-screen-python
+          ref: cf0f1dbe14f9c71e0b3050bf9505eef6145234ae   # 3.10.0
+          path: turing
+
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -24,17 +31,18 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt pyinstaller
 
-      # The Turing Smart Screen library is loaded from disk at run time, so the modules
-      # it needs are listed here to get them into the exe.
       - name: Build exe
         run: >
           pyinstaller --noconfirm --onefile --windowed --name OperationsCommandCenter
+          --paths turing
+          --hidden-import library.lcd.lcd_comm --hidden-import library.lcd.lcd_comm_rev_a
+          --add-data "turing/res/fonts/roboto;turing/res/fonts/roboto"
           --collect-submodules serial --collect-submodules PIL --collect-submodules tinytuya
-          --hidden-import numpy --hidden-import queue --hidden-import struct --hidden-import string
-          --hidden-import locale --hidden-import copy --hidden-import platform --hidden-import shutil
-          --hidden-import dataclasses --hidden-import pathlib --hidden-import mimetypes
-          --hidden-import logging.handlers
+          --hidden-import numpy
           hub.py
+
+      - name: Package the library source (GPL)
+        run: git -C turing archive --format=zip -o ../turing-smart-screen-python-3.10.0-source.zip HEAD
 
       - name: Smoke test (the exe starts and serves the web page)
         shell: pwsh
@@ -49,12 +57,18 @@ jobs:
               if ((Invoke-WebRequest http://127.0.0.1:3754/ -UseBasicParsing).StatusCode -eq 200) { $ok = $true; break }
             } catch { }
           }
+          # No screen is connected here: the app must keep running while it retries.
+          Start-Sleep -Seconds 40
+          $alive = -not $app.HasExited
           taskkill /PID $app.Id /T /F
           if (-not $ok) {
             Get-Content smoke/dashboard_app.log -ErrorAction SilentlyContinue
             throw "The exe did not start correctly"
           }
-          if (-not (Test-Path smoke/dashboard_app.log)) { throw "Files are not written next to the exe" }
+          if (-not $alive) { Get-Content smoke/dashboard_app.log; throw "The exe closed by itself" }
+          if (-not (Select-String -Path smoke/dashboard_app.log -SimpleMatch "Library loaded (built-in)" -Quiet)) {
+            Get-Content smoke/dashboard_app.log; throw "The Smart Screen library is not built in"
+          }
           exit 0
 
       - uses: actions/upload-artifact@v7
@@ -64,6 +78,9 @@ jobs:
             dist/OperationsCommandCenter.exe
             keep_awake.py
             README.md
+            LICENSE
+            THIRD_PARTY.md
+            turing-smart-screen-python-3.10.0-source.zip
           if-no-files-found: error
 
   release:
@@ -84,4 +101,4 @@ jobs:
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
             gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
-          gh release upload "$GITHUB_REF_NAME" dist/OperationsCommandCenter.exe keep_awake.py --clobber
+          gh release upload "$GITHUB_REF_NAME" dist/OperationsCommandCenter.exe keep_awake.py LICENSE THIRD_PARTY.md turing-smart-screen-python-3.10.0-source.zip --clobber

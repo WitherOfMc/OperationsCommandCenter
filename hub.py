@@ -55,7 +55,21 @@ def _early_setting(key, default):
         return default
 
 
-TURING_LIB_PATH = _early_setting("turing_lib_path", DEFAULT_TURING_LIB_PATH)
+# The exe carries its own copy of turing-smart-screen-python (fonts in _MEIPASS/turing).
+BUNDLED_TURING_PATH = os.path.join(getattr(sys, "_MEIPASS", ""), "turing") if getattr(sys, "frozen", False) else ""
+
+
+def effective_lib_path(configured):
+    """Your own library folder if it exists, otherwise the built-in copy (exe) or the default folder."""
+    configured = str(configured or "").strip()
+    if configured and os.path.isdir(os.path.join(configured, "library")):
+        return configured
+    if BUNDLED_TURING_PATH:
+        return BUNDLED_TURING_PATH
+    return configured or DEFAULT_TURING_LIB_PATH
+
+
+TURING_LIB_PATH = effective_lib_path(_early_setting("turing_lib_path", ""))
 
 FONT_REGULAR = "regular"
 FONT_BOLD = "bold"
@@ -78,13 +92,14 @@ def resolve_font_path(config, kind):
     custom = str(config.get(f"font_{kind}") or "").strip()
     if custom:
         return custom
-    return auto_font_path(config.get("turing_lib_path") or TURING_LIB_PATH, kind)
+    return auto_font_path(effective_lib_path(config.get("turing_lib_path")), kind)
 
 if TURING_LIB_PATH not in sys.path:
     sys.path.insert(0, TURING_LIB_PATH)
 
 try:
-    os.chdir(TURING_LIB_PATH)
+    # The library writes log.log into the working folder, so never use the temporary unpack folder.
+    os.chdir(BASE_DIR if TURING_LIB_PATH == BUNDLED_TURING_PATH else TURING_LIB_PATH)
 except Exception as e:
     print(f"[Warning] Could not change the working directory to {TURING_LIB_PATH}: {e}")
 
@@ -92,8 +107,25 @@ try:
     from library.lcd.lcd_comm import Orientation
     from library.lcd.lcd_comm_rev_a import LcdCommRevA
     from PIL import Image, ImageDraw, ImageFont
+
+    class SafeLcdCommRevA(LcdCommRevA):
+        """The library ends the whole program when the screen is missing; raise an error instead."""
+        def openSerial(self):
+            error = "no Smart Screen found"
+            for _ in range(5):                 # the port disappears briefly while the screen resets
+                port = self.auto_detect_com_port() if self.com_port == "AUTO" else self.com_port
+                if port:
+                    try:
+                        self.lcd_serial = serial.Serial(port, 115200, timeout=1, rtscts=True)
+                        return
+                    except serial.SerialException as exc:
+                        error = str(exc)
+                time.sleep(1)
+            raise RuntimeError(error)
+
+    import serial
     TURING_AVAILABLE = True
-except ImportError as e:
+except Exception as e:
     TURING_AVAILABLE = False
     print(f"[Warning] Turing Smart Screen library not found: {e}. Screen output is disabled.")
 
@@ -923,7 +955,7 @@ class SmartScreenWorker(QThread):
 
     def connect_lcd(self, verbose=True):
         try:
-            self.lcd = LcdCommRevA(com_port="AUTO", display_width=SCR_W, display_height=SCR_H)
+            self.lcd = SafeLcdCommRevA(com_port="AUTO", display_width=SCR_W, display_height=SCR_H)
             self.lcd.InitializeComm()
             self._applied_brightness = None
             self.apply_brightness()
@@ -1553,6 +1585,10 @@ qt_handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message
 logger.addHandler(qt_handler)
 
 logger.info("=== Operations Command Console Started ===")
+if TURING_AVAILABLE:
+    logger.info("[SmartScreen] Library loaded (%s).", "built-in" if TURING_LIB_PATH == BUNDLED_TURING_PATH else "external folder")
+else:
+    logger.info("[SmartScreen] Library not available; screen output is disabled.")
 
 ANSI_ESCAPE_RE = re.compile(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
 
@@ -1703,7 +1739,7 @@ DEFAULT_CONFIG = {
     "screen_night_start": "23:00",
     "screen_night_end": "07:00",
     "screen_manual_state": "",   # "" = auto, "on" = forced on, "off" = forced off
-    "turing_lib_path": DEFAULT_TURING_LIB_PATH,
+    "turing_lib_path": "",          # empty = built-in (exe) or the folder next to the app
     "app_log_file": DEFAULT_APP_LOG_FILE,
     "font_regular": "",
     "font_bold": "",
@@ -3734,7 +3770,8 @@ class SettingsDialog(QDialog):
         page.setObjectName("pageRoot")
         form = QFormLayout(page)
 
-        self.lib_edit, row = self.make_path_row(self.config.get("turing_lib_path") or TURING_LIB_PATH, "dir")
+        self.lib_edit, row = self.make_path_row(self.config.get("turing_lib_path") or "", "dir")
+        self.lib_edit.setPlaceholderText("empty = built-in" if BUNDLED_TURING_PATH else "empty = folder next to the app")
         form.addRow("Turing library folder:", row)
 
         font_filter = "Fonts (*.ttf *.otf);;All Files (*.*)"
@@ -4297,8 +4334,8 @@ class SettingsDialog(QDialog):
         self.config["mc_locations"] = locations
 
     def apply_paths(self):
-        lib_text = self.lib_edit.text().strip() or DEFAULT_TURING_LIB_PATH
-        lib_norm = os.path.normpath(lib_text)
+        lib_text = self.lib_edit.text().strip()
+        lib_norm = os.path.normpath(lib_text) if lib_text else ""
 
         parsed = []
         for f in self.service_forms:
@@ -4321,12 +4358,12 @@ class SettingsDialog(QDialog):
             if path and os.path.isabs(path) and not os.path.exists(path):
                 missing.append(f"{label}: {path}")
 
-        if not same_path(lib_norm, DEFAULT_TURING_LIB_PATH):    # the default is optional
+        if lib_norm and not same_path(lib_norm, DEFAULT_TURING_LIB_PATH):    # the default is optional
             check("Turing library folder", lib_norm)
         font_values = {}
         for kind, edit in self.font_edits.items():
             font_values[kind] = edit.text().strip()
-            if not same_path(font_values[kind], auto_font_path(lib_norm, kind)):    # untouched default
+            if not same_path(font_values[kind], auto_font_path(effective_lib_path(lib_norm), kind)):    # untouched default
                 check(f"Font ({kind})", font_values[kind])
         for f in self.service_forms:
             n = f["name"].text().strip() or f["service"].get("name", "service")
@@ -4345,7 +4382,7 @@ class SettingsDialog(QDialog):
 
         self.config["turing_lib_path"] = lib_norm
         for kind, text in font_values.items():
-            auto = auto_font_path(lib_norm, kind)
+            auto = auto_font_path(effective_lib_path(lib_norm), kind)
             self.config[f"font_{kind}"] = "" if (not text or same_path(text, auto)) else text
         self.config["default_log_dir"] = self.log_dir_edit.text().strip()
         self.config["app_log_file"] = self.app_log_edit.text().strip() or DEFAULT_APP_LOG_FILE
@@ -6669,7 +6706,7 @@ class ServerManagerApp(QMainWindow):
             self.refresh_screen_snapshot()
             if getattr(self, "screen_worker", None) is not None:
                 self.screen_worker.request_update()
-            if (not same_path(self.config.get("turing_lib_path"), TURING_LIB_PATH)
+            if (not same_path(effective_lib_path(self.config.get("turing_lib_path")), TURING_LIB_PATH)
                     or not same_path(self.config.get("app_log_file"), APP_LOG_FILE)):
                 QMessageBox.information(
                     self, "Restart Required",

@@ -24,8 +24,8 @@ python hub.py
 
 ## Setup
 - **Services:** click *Add Process*.
-- **Smart Screen:** download [turing-smart-screen-python](https://github.com/mathoudebine/turing-smart-screen-python)
-  next to the app, or choose its folder in Settings, then restart.
+- **Smart Screen:** built into the exe, just plug the screen in. When running from source, download
+  [turing-smart-screen-python](https://github.com/mathoudebine/turing-smart-screen-python) next to the app.
 - **Room sensor:** create `devices.json` with `python -m tinytuya wizard` and put it next to the app.
 
 ## Web access and privacy
@@ -40,3 +40,6 @@ They are listed in `.gitignore`; do not upload them or share them in bug reports
 
 ## Keep the PC awake
 `keep_awake.py` stops Windows from sleeping while it runs. Add it with *Add Process* (needs Python installed).
+
+## License
+GPL-3.0, see `LICENSE`. Third-party components are listed in `THIRD_PARTY.md`.
