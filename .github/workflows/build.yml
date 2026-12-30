@@ -26,14 +26,19 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-          cache: pip
 
       - name: Install dependencies
-        run: pip install -r requirements.txt pyinstaller
+        # PyInstaller's startup program is compiled here instead of using the ready-made one, which
+        # virus scanners often flag because malware authors use it too.
+        env:
+          PYINSTALLER_COMPILE_BOOTLOADER: "1"
+        run: |
+          pip install -r requirements.txt
+          pip install --no-cache-dir --no-binary pyinstaller pyinstaller
 
       - name: Build exe
         run: >
-          pyinstaller --noconfirm --onefile --windowed --name OperationsCommandCenter
+          pyinstaller --noconfirm --onedir --noupx --windowed --version-file version_info.txt --name OperationsCommandCenter
           --paths turing
           --icon assets/icon.ico
           --add-data "assets/icon.ico;assets"
@@ -44,13 +49,13 @@ jobs:
           hub.py
 
       - name: Package the library source (GPL)
-        run: git -C turing archive --format=zip -o ../turing-smart-screen-python-3.10.0-source.zip HEAD
+        run: git -C turing archive --format=zip -o ../turing-smart-screen-python-3.10.0-source.zip HEAD library res/fonts/roboto LICENSE
 
       - name: Smoke test (the exe starts and serves the web page)
         shell: pwsh
         run: |
           New-Item -ItemType Directory smoke | Out-Null
-          Copy-Item dist/OperationsCommandCenter.exe smoke/
+          Copy-Item dist/OperationsCommandCenter/* smoke/ -Recurse
           $app = Start-Process smoke/OperationsCommandCenter.exe -PassThru
           $ok = $false
           foreach ($i in 1..30) {
@@ -73,13 +78,17 @@ jobs:
           }
           exit 0
 
+      - name: Zip the program folder
+        shell: pwsh
+        run: |
+          Copy-Item keep_awake.py, README.md, LICENSE, THIRD_PARTY.md dist/OperationsCommandCenter/
+          Compress-Archive -Path dist/OperationsCommandCenter -DestinationPath OperationsCommandCenter-windows.zip
+
       - uses: actions/upload-artifact@v7
         with:
           name: OperationsCommandCenter-windows
           path: |
-            dist/OperationsCommandCenter.exe
-            keep_awake.py
-            README.md
+            OperationsCommandCenter-windows.zip
             LICENSE
             THIRD_PARTY.md
             turing-smart-screen-python-3.10.0-source.zip
@@ -103,4 +112,4 @@ jobs:
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
             gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
-          gh release upload "$GITHUB_REF_NAME" dist/OperationsCommandCenter.exe keep_awake.py LICENSE THIRD_PARTY.md turing-smart-screen-python-3.10.0-source.zip --clobber
+          gh release upload "$GITHUB_REF_NAME" OperationsCommandCenter-windows.zip LICENSE THIRD_PARTY.md turing-smart-screen-python-3.10.0-source.zip --clobber

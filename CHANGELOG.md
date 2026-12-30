@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3
+- Now a zip with a program folder instead of one self-unpacking exe, to reduce false virus alarms.
+- Startup program compiled from source; the exe has version information.
+
 ## 1.2
 - New app icon for the exe, window and taskbar.
 

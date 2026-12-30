@@ -12,11 +12,13 @@ optional Turing Smart Screen output and room temperature/humidity history.
 - Web dashboard, plus a `/screen` page to switch the Smart Screen on and off
 - Minecraft client status and CPU temperature (via HWiNFO64)
 
-## Download the exe
-Get `OperationsCommandCenter.exe` from the [latest release](../../releases/latest).
+## Download
+Get `OperationsCommandCenter-windows.zip` from the [latest release](../../releases/latest) and extract it.
+Run `OperationsCommandCenter.exe` inside the folder. Keep the `_internal` folder next to it.
 
-Put the exe in its own folder. Settings, logs and sensor history are stored next to it.
-The exe is not code-signed, so Windows SmartScreen may warn you the first time.
+Settings, logs and sensor history are stored in the same folder as the exe. To upgrade, extract the new
+zip over the old folder. The app is not code-signed, so Windows may warn you or a virus scanner may
+flag it by mistake.
 
 ## Run from source
 ```
