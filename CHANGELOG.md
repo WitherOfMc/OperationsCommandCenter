@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.4
+- Back to a single exe. The startup program is still compiled from source.
+
 ## 1.3
 - Now a zip with a program folder instead of one self-unpacking exe, to reduce false virus alarms.
 - Startup program compiled from source; the exe has version information.

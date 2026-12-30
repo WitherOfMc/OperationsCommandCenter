@@ -38,7 +38,7 @@ jobs:
 
       - name: Build exe
         run: >
-          pyinstaller --noconfirm --onedir --noupx --windowed --version-file version_info.txt --name OperationsCommandCenter
+          pyinstaller --noconfirm --onefile --noupx --windowed --version-file version_info.txt --name OperationsCommandCenter
           --paths turing
           --icon assets/icon.ico
           --add-data "assets/icon.ico;assets"
@@ -55,7 +55,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory smoke | Out-Null
-          Copy-Item dist/OperationsCommandCenter/* smoke/ -Recurse
+          Copy-Item dist/OperationsCommandCenter.exe smoke/
           $app = Start-Process smoke/OperationsCommandCenter.exe -PassThru
           $ok = $false
           foreach ($i in 1..30) {
@@ -78,17 +78,13 @@ jobs:
           }
           exit 0
 
-      - name: Zip the program folder
-        shell: pwsh
-        run: |
-          Copy-Item keep_awake.py, README.md, LICENSE, THIRD_PARTY.md dist/OperationsCommandCenter/
-          Compress-Archive -Path dist/OperationsCommandCenter -DestinationPath OperationsCommandCenter-windows.zip
-
       - uses: actions/upload-artifact@v7
         with:
           name: OperationsCommandCenter-windows
           path: |
-            OperationsCommandCenter-windows.zip
+            dist/OperationsCommandCenter.exe
+            keep_awake.py
+            README.md
             LICENSE
             THIRD_PARTY.md
             turing-smart-screen-python-3.10.0-source.zip
@@ -112,4 +108,4 @@ jobs:
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
             gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
-          gh release upload "$GITHUB_REF_NAME" OperationsCommandCenter-windows.zip LICENSE THIRD_PARTY.md turing-smart-screen-python-3.10.0-source.zip --clobber
+          gh release upload "$GITHUB_REF_NAME" dist/OperationsCommandCenter.exe keep_awake.py LICENSE THIRD_PARTY.md turing-smart-screen-python-3.10.0-source.zip --clobber
