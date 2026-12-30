@@ -1861,6 +1861,35 @@ def save_all_data(config, services):
 # -------------------------------------------------------------
 # EXPANDED LOG DIALOG
 # -------------------------------------------------------------
+class QrDialog(QDialog):
+    """Draws a QR code from console output as a clean black-on-white image."""
+    def __init__(self, name, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(f"QR code \u2014 {name}")
+        self.setStyleSheet("QDialog { background-color: #ffffff; } QLabel { color: #1a202c; }")
+        layout = QVBoxLayout(self)
+        self.image = QLabel()
+        self.image.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.image)
+        note = QLabel("Scan with the app on your phone. A new code from the program replaces this one.")
+        note.setWordWrap(True)
+        note.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(note)
+
+    def set_matrix(self, matrix):
+        size, border = len(matrix), 4
+        scale = max(4, 420 // (size + 2 * border))
+        pixmap = QPixmap((size + 2 * border) * scale, (size + 2 * border) * scale)
+        pixmap.fill(QColor("#ffffff"))
+        painter = QPainter(pixmap)
+        for y, row in enumerate(matrix):
+            for x, dark in enumerate(row):
+                if dark:
+                    painter.fillRect((x + border) * scale, (y + border) * scale, scale, scale, QColor("#000000"))
+        painter.end()
+        self.image.setPixmap(pixmap)
+
+
 class ExpandedLogDialog(QDialog):
     def __init__(self, service_card, parent=None):
         super().__init__(parent)
@@ -1908,8 +1937,31 @@ class ExpandedLogDialog(QDialog):
         self.log_area.setDocument(self.card.log_terminal.document())
         layout.addWidget(self.log_area)
 
+        reply_row = QHBoxLayout()
+        self.reply_edit = QLineEdit()
+        self.reply_edit.setPlaceholderText("Type a reply to the program (for example Y) and press Enter")
+        self.reply_edit.setStyleSheet("background-color: #2d3748; color: white; border: 1px solid #4a5568;"
+                                      " border-radius: 4px; padding: 6px;")
+        self.reply_edit.returnPressed.connect(self.send_reply)
+        reply_row.addWidget(self.reply_edit)
+        send_btn = QPushButton("Send")
+        send_btn.setStyleSheet("background-color: #38a169; color: white; padding: 6px 14px; border-radius: 4px;")
+        send_btn.clicked.connect(self.send_reply)
+        reply_row.addWidget(send_btn)
+        qr_btn = QPushButton("Show QR code")
+        qr_btn.setStyleSheet("background-color: #4a5568; color: white; padding: 6px 14px; border-radius: 4px;")
+        qr_btn.clicked.connect(lambda _=False: self.card.show_qr(self))
+        reply_row.addWidget(qr_btn)
+        layout.addLayout(reply_row)
+        for button in (export_btn, send_btn, qr_btn):
+            button.setAutoDefault(False)          # Enter only sends the reply
+
         QTimer.singleShot(0, self.scroll_to_bottom)
         self.card.batch_flushed.connect(self.on_batch_flushed)
+
+    def send_reply(self):
+        if self.card.send_input(self.reply_edit.text()):
+            self.reply_edit.clear()
 
     def scroll_to_bottom(self):
         sb = self.log_area.verticalScrollBar()
@@ -2728,6 +2780,48 @@ class InternalAppLogViewer(QDialog):
             logger.info("Cleared internal app log contents.")
 
 # -------------------------------------------------------------
+# CONSOLE TEXT: DECODING AND QR CODES
+# -------------------------------------------------------------
+def _console_fallback(error):
+    """Some programs write block characters in the old Windows console code page instead of UTF-8."""
+    blocks = {0xDB: "\u2588", 0xDF: "\u2580", 0xDC: "\u2584"}
+    return "".join(blocks.get(b, "\ufffd") for b in error.object[error.start:error.end]), error.end
+
+
+codecs.register_error("console", _console_fallback)
+
+
+class QrScanner:
+    """Finds a QR code drawn with half-block characters (a filled half = a dark square)."""
+    def __init__(self):
+        self.partial = ""
+        self.rows = []
+
+    def feed(self, text):
+        """Returns the newest complete code as a list of rows of booleans, or None."""
+        lines = (self.partial + text).split("\n")
+        self.partial = lines.pop()[-2000:]
+        found = None
+        for line in lines:
+            line = line.rstrip("\r")
+            width = len(line)
+            if not (25 <= width <= 181 and width % 2 and set(line) <= set(" \u2588\u2580\u2584") and line.strip()):
+                self.rows = []          # also skips the blank border rows around the code
+                continue
+            if self.rows and len(self.rows[0]) != width:
+                self.rows = []
+            self.rows.append(line)
+            if len(self.rows) == (width - 3) // 2:     # border of 2 squares, 2 rows of squares per line
+                size = width - 4
+                matrix = []
+                for row in self.rows:
+                    matrix.append([ch in "\u2588\u2580" for ch in row[2:-2]])
+                    matrix.append([ch in "\u2588\u2584" for ch in row[2:-2]])
+                found, self.rows = matrix[:size], []
+        return found
+
+
+# -------------------------------------------------------------
 # HIGH-EFFICIENCY SERVICE CARD
 # -------------------------------------------------------------
 class ServiceCard(QFrame):
@@ -2759,7 +2853,8 @@ class ServiceCard(QFrame):
         self._silent_shown = False
 
         self._screen_cur = []      # [(text, colour)] of the line still being received
-        self.utf8_decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        self.utf8_decoder = codecs.getincrementaldecoder("utf-8")(errors="console")
+        self.qr_scanner, self.qr_matrix, self.qr_dialog = QrScanner(), None, None
         self.ansi_state = new_ansi_state()
         self.ansi_pending = ""
 
@@ -2973,6 +3068,54 @@ class ServiceCard(QFrame):
         sb = term.verticalScrollBar()
         sb.setValue(sb.maximum())
 
+    def send_input(self, text):
+        """Send one line to the program. The text is not logged; it can be a code or a name."""
+        if not self.process or self.process.state() != QProcess.ProcessState.Running:
+            self.enqueue_log("[Input] The program is not running.\n", "#ecc94b")
+            return False
+        self.process.write((text + "\n").encode("utf-8"))
+        self.enqueue_log("\n[Input] Reply sent.\n", "#63b3ed")
+        self.at_line_start = True
+        return True
+
+    def watch_for_qr(self, text):
+        matrix = self.qr_scanner.feed(text)
+        if matrix:
+            first = self.qr_matrix is None
+            self.qr_matrix = matrix
+            if first:
+                self.show_qr()
+            elif self.qr_dialog:
+                self.qr_dialog.set_matrix(matrix)
+        elif self.qr_matrix and "Successfully logged on" in text:
+            self.clear_qr()
+
+    def show_qr(self, parent=None):
+        if not self.qr_matrix:
+            self.enqueue_log("[QR] No QR code has been shown by this program.\n", "#ecc94b")
+            return
+        # A child of the window in front, so it stays usable while the log window is open.
+        parent = parent or QApplication.activeModalWidget() or self.main_window
+        if self.qr_dialog:
+            self.qr_dialog.close()
+        self.qr_dialog = QrDialog(self.config.get("name", ""), parent)
+        self.qr_dialog.set_matrix(self.qr_matrix)
+        self.qr_dialog.finished.connect(self.forget_qr_dialog)
+        self.qr_dialog.show()
+
+    def forget_qr_dialog(self, *_):
+        self.qr_dialog = None
+
+    def clear_qr(self):
+        self.qr_matrix = None
+        self.qr_scanner = QrScanner()
+        dialog, self.qr_dialog = self.qr_dialog, None
+        if dialog:
+            try:
+                dialog.close()
+            except RuntimeError:          # already destroyed together with its parent window
+                pass
+
     def open_expanded_logs(self):
         dialog = ExpandedLogDialog(self, self.main_window)
         dialog.exec()
@@ -3064,6 +3207,7 @@ class ServiceCard(QFrame):
         self.silent_detect_timer.start(2500)
         self.at_line_start = True
         self.utf8_decoder.reset()
+        self.clear_qr()
         self.ansi_state = new_ansi_state()
         self.ansi_pending = ""
 
@@ -3230,6 +3374,7 @@ class ServiceCard(QFrame):
         text = self.utf8_decoder.decode(raw_data)
         if not text:
             return
+        self.watch_for_qr(text)
 
         if '\r' in text:
             text = text.replace('\r\n', '\n')

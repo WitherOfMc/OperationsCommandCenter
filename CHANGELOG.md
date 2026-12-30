@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5
+- Reply box in the log window, to answer questions from a program.
+- QR codes printed by a program (such as the ArchiSteamFarm login) open as a scannable image.
+
 ## 1.4
 - Back to a single exe. The startup program is still compiled from source.
 

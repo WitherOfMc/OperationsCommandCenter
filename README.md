@@ -7,6 +7,7 @@ optional Turing Smart Screen output and room temperature/humidity history.
 
 ## Features
 - Start, stop and watch processes, with live logs and optional auto-restart
+- Reply to questions from a program, and scan QR codes it prints (for example the ArchiSteamFarm login)
 - Shared panels: two services in one spot, without logs
 - Room sensor (Smart Life / Tuya) with hourly, per-day and continuous graphs
 - Web dashboard, plus a `/screen` page to switch the Smart Screen on and off
