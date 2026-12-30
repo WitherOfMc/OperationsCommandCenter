@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2
+- New app icon for the exe, window and taskbar.
+
 ## 1.1
 - The Turing Smart Screen library and fonts are built into the exe.
 - Fixed: the app closed itself when the Smart Screen was missing or unplugged.

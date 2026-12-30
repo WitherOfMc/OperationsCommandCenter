@@ -35,6 +35,8 @@ jobs:
         run: >
           pyinstaller --noconfirm --onefile --windowed --name OperationsCommandCenter
           --paths turing
+          --icon assets/icon.ico
+          --add-data "assets/icon.ico;assets"
           --hidden-import library.lcd.lcd_comm --hidden-import library.lcd.lcd_comm_rev_a
           --add-data "turing/res/fonts/roboto;turing/res/fonts/roboto"
           --collect-submodules serial --collect-submodules PIL --collect-submodules tinytuya

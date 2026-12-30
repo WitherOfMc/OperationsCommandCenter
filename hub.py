@@ -6801,7 +6801,11 @@ class ServerManagerApp(QMainWindow):
         event.accept()
 
 if __name__ == "__main__":
+    if os.name == "nt":                # own taskbar icon, also when started through python.exe
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("OperationsCommandCenter")
     app = QApplication(sys.argv)
+    app.setWindowIcon(QIcon(os.path.join(getattr(sys, "_MEIPASS", BASE_DIR), "assets", "icon.ico")))
     window = ServerManagerApp()
     window.show()
     sys.exit(app.exec())

@@ -1,5 +1,7 @@
 # Operations Command Center
 
+<img src="assets/icon.png" width="96" alt="App icon">
+
 A Windows dashboard that starts, stops and monitors your local servers and scripts, with a web view,
 optional Turing Smart Screen output and room temperature/humidity history.
 
