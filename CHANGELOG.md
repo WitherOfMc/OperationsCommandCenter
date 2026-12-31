@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.6
+- Continuous sensor history: the dashed marker line and dots now show when pointing at the graph.
+
 ## 1.5
 - Reply box in the log window, to answer questions from a program.
 - QR codes printed by a program (such as the ArchiSteamFarm login) open as a scannable image.

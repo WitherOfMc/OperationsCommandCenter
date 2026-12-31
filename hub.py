@@ -2225,11 +2225,13 @@ class TimelineChart(QWidget):
         self.config_getter = config_getter
         self.first, self.day_count, self.points, self.times = None, 0, [], []
         self.per_day, self.max_gap = 700, 600
+        self.hover = None             # reading under the mouse
         self.setMouseTracking(True)
 
     def set_data(self, first, day_count, points, per_day, max_gap):
         self.first, self.day_count, self.points = first, day_count, points
         self.times = [pt[0] for pt in points]
+        self.hover = None
         self.per_day, self.max_gap = per_day, max_gap
         # Stop an hour after the last reading, so the right-hand end is not empty.
         end = self.times[-1] + 3600 if points else 0
@@ -2302,6 +2304,15 @@ class TimelineChart(QWidget):
                 if pt is not None:
                     path.append(QPointF(pt[0] * scale, y_of(pt[column])))
                     previous = pt[0]
+            if self.hover:
+                p.setPen(QPen(QColor("#ffffff"), 1.5))
+                p.setBrush(QColor(color))
+                p.drawEllipse(QPointF(self.hover[0] * scale, y_of(self.hover[column])), 4.5, 4.5)
+                p.setBrush(Qt.BrushStyle.NoBrush)
+        if self.hover:
+            x = self.hover[0] * scale
+            p.setPen(QPen(QColor("#cbd5e0"), 1, Qt.PenStyle.DashLine))
+            p.drawLine(QPointF(x, self.TOP), QPointF(x, self.TOP + 2 * height + self.GAP))
 
     def mouseMoveEvent(self, event):
         x = event.position().x()
@@ -2310,7 +2321,9 @@ class TimelineChart(QWidget):
             i = bisect_left(self.times, x / scale)
             near = self.points[max(0, i - 1):i + 1]
             sec, temp, hum = min(near, key=lambda pt: abs(pt[0] * scale - x))
-            if abs(sec * scale - x) <= 12:
+            close = abs(sec * scale - x) <= 12
+            self.set_hover((sec, temp, hum) if close else None)
+            if close:
                 day = self.first + timedelta(days=int(sec // 86400))
                 rest = int(sec % 86400) - 150
                 QToolTip.showText(event.globalPosition().toPoint(),
@@ -2318,6 +2331,16 @@ class TimelineChart(QWidget):
                                   f"{temp:.1f} \u00b0C\n{hum:.0f} %\n(5-minute average)", self)
                 return
         QToolTip.hideText()
+
+
+    def set_hover(self, reading):
+        if reading != self.hover:
+            self.hover = reading
+            self.update()
+
+    def leaveEvent(self, event):
+        self.set_hover(None)
+        super().leaveEvent(event)
 
 
 class TimelineAxis(QWidget):
@@ -5654,7 +5677,7 @@ function drawLine(previous) {
   if (fresh) jumpTo(hist.day);
   else {
     setScroll(atEnd ? sc.scrollWidth : old);
-    paintLine();
+    refreshLine();
   }
 }
 
@@ -5675,7 +5698,12 @@ function firstAt(points, t) {                     // binary search
   return a;
 }
 
-function paintLine() {
+function refreshLine() {                        // repaint and put the marker back
+  paintLine();
+  if (hist.pointer) lineTip({clientX: hist.pointer[0], clientY: hist.pointer[1]});
+}
+
+function paintLine(mark) {
   const h = hist.data;
   if (!h || !h.points) return;
   $('htip2').hidden = true;
@@ -5727,7 +5755,21 @@ function paintLine() {
       previous = p[0];
     }
     g.stroke();
+    if (mark) {                                  // marker dot on the hovered reading
+      g.fillStyle = color;
+      g.strokeStyle = '#fff';
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.arc(x(mark[0]), y(mark[col]), 4.5, 0, 2 * Math.PI);
+      g.fill();
+      g.stroke();
+    }
   });
+  if (mark) {                                    // dashed line across both graphs
+    g.setLineDash([4, 3]);
+    rule(g, x(mark[0]), TOPS[0], x(mark[0]), TOPS[1] + PLOT, '#cbd5e0');
+    g.setLineDash([]);
+  }
 }
 
 function lineTip(ev) {
@@ -5737,7 +5779,9 @@ function lineTip(ev) {
   const px = ev.clientX - sc.getBoundingClientRect().left, t = (sc.scrollLeft + px) / per * DAY;
   const i = firstAt(h.points, t);
   const near = h.points.slice(Math.max(0, i - 1), i + 1).sort((a, b) => Math.abs(a[0] - t) - Math.abs(b[0] - t))[0];
-  if (!near || Math.abs(near[0] - t) / DAY * per > 12) { tip.hidden = true; return; }
+  if (!near || Math.abs(near[0] - t) / DAY * per > 12) { hist.pointer = null; paintLine(); return; }
+  hist.pointer = [ev.clientX, ev.clientY];
+  paintLine(near);
   tip.textContent = dayLabel(dayNum(h.first) + Math.floor(near[0] / DAY)) + '  ' + clockText(near[0] % DAY - 150) +
     '\n' + near[1].toFixed(1) + ' °C\n' + near[2].toFixed(0) + ' % humidity\n(5-minute average)';
   tip.hidden = false;
@@ -5754,13 +5798,15 @@ $('hscroll').addEventListener('scroll', () => {
     const n = Math.min(h.count - 1, Math.floor((sc.scrollLeft + sc.clientWidth / 2) / per));
     showDay(isoDay(dayNum(h.first) + n));
   }
-  paintLine();
+  refreshLine();
 });
 $('hscroll').addEventListener('wheel', ev => {
   if (Math.abs(ev.deltaY) > Math.abs(ev.deltaX)) { ev.preventDefault(); $('hscroll').scrollLeft += ev.deltaY; }
 }, {passive: false});
 $('hline').onpointermove = $('hline').onpointerdown = lineTip;
-$('hline').onpointerleave = ev => { if (ev.pointerType === 'mouse') $('htip2').hidden = true; };
+$('hline').onpointerleave = ev => {             // on touch screens the marker stays
+  if (ev.pointerType === 'mouse') { hist.pointer = null; paintLine(); }
+};
 $('hzoom').onchange = () => applyView(hist.data ? hist.data.day : hist.day);
 
 function drawDailyChart() {

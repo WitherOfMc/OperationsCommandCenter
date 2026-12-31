@@ -1,13 +1,13 @@
 VSVersionInfo(
-  ffi=FixedFileInfo(filevers=(1, 5, 0, 0), prodvers=(1, 5, 0, 0)),
+  ffi=FixedFileInfo(filevers=(1, 6, 0, 0), prodvers=(1, 6, 0, 0)),
   kids=[
     StringFileInfo([StringTable('040904B0', [
       StringStruct('FileDescription', 'Operations Command Center'),
-      StringStruct('FileVersion', '1.5'),
+      StringStruct('FileVersion', '1.6'),
       StringStruct('InternalName', 'OperationsCommandCenter'),
       StringStruct('OriginalFilename', 'OperationsCommandCenter.exe'),
       StringStruct('ProductName', 'Operations Command Center'),
-      StringStruct('ProductVersion', '1.5'),
+      StringStruct('ProductVersion', '1.6'),
       StringStruct('LegalCopyright', 'GPL-3.0')])]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])
   ]
